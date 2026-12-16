@@ -16,7 +16,12 @@ router = APIRouter(prefix="/api/v1/admin/import", tags=["data ingestion"])
 
 def _archive_csv(db: Session, file: UploadFile, payload: bytes, source_name: str, kind: str) -> int | None:
     digest = document_digest(payload)
-    existing = db.scalar(select(SourceDocument).where(\n        SourceDocument.sha256 == digest, SourceDocument.source_name == source_name\n    ))
+    existing = db.scalar(
+        select(SourceDocument).where(
+            SourceDocument.sha256 == digest,
+            SourceDocument.source_name == source_name,
+        )
+    )
     if existing:
         return existing.id
     document = SourceDocument(
