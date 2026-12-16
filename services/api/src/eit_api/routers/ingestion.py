@@ -6,10 +6,30 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
+from ..document_archive import SourceDocument, document_digest
 from ..ingestion import ImportValidationError, parse_company_rows, parse_financial_rows
 from ..models import Company, FinancialPeriod
 
 router = APIRouter(prefix="/api/v1/admin/import", tags=["data ingestion"])
+
+
+def _archive_csv(db: Session, file: UploadFile, payload: bytes, source_name: str, kind: str) -> int | None:
+    digest = document_digest(payload)
+    existing = db.scalar(select(SourceDocument).where(SourceDocument.sha256 == digest))
+    if existing:
+        return existing.id
+    document = SourceDocument(
+        source_name=source_name,
+        original_filename=(file.filename or f"{kind}.csv")[:255],
+        media_type=file.content_type or "text/csv",
+        sha256=digest,
+        byte_size=len(payload),
+        document_kind=kind,
+        payload=payload,
+    )
+    db.add(document)
+    db.flush()
+    return document.id
 
 
 def require_admin_token(x_eit_admin_token: str | None = Header(default=None)) -> None:
@@ -27,6 +47,7 @@ async def import_companies_csv(file: UploadFile, db: Session = Depends(get_db)) 
         raise HTTPException(status_code=413, detail="CSV file exceeds the 10 MB limit.")
     try:
         rows = parse_company_rows(payload)
+        archived_document_id = _archive_csv(db, file, payload, "user_csv_import", "company_csv")
         for row in rows:
             existing = db.scalar(select(Company).where(Company.exchange == row["exchange"], Company.symbol == row["symbol"]))
             if existing:
@@ -41,7 +62,7 @@ async def import_companies_csv(file: UploadFile, db: Session = Depends(get_db)) 
     except Exception:
         db.rollback()
         raise
-    return {"status": "imported", "rows_processed": len(rows)}
+    return {"status": "imported", "rows_processed": len(rows), "document_id": archived_document_id}
 
 
 @router.post("/financial-facts-csv", dependencies=[Depends(require_admin_token)])
@@ -51,6 +72,7 @@ async def import_financial_facts_csv(file: UploadFile, db: Session = Depends(get
         raise HTTPException(status_code=413, detail="CSV file exceeds the 10 MB limit.")
     try:
         rows = parse_financial_rows(payload)
+        archived_document_id = _archive_csv(db, file, payload, "user_csv_import", "financial_facts_csv")
         for row in rows:
             company = db.scalar(select(Company).where(Company.exchange == row["exchange"], Company.symbol == row["symbol"]))
             if company is None:
@@ -76,4 +98,4 @@ async def import_financial_facts_csv(file: UploadFile, db: Session = Depends(get
     except Exception:
         db.rollback()
         raise
-    return {"status": "imported", "rows_processed": len(rows)}
+    return {"status": "imported", "rows_processed": len(rows), "document_id": archived_document_id}
