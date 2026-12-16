@@ -26,3 +26,22 @@ Use multipart/form-data with field name file. The endpoint upserts by exchange+s
 
 ## Provider and licensing
 The templates are neutral formats, not a data source. Only import data from a provider whose license permits the intended use, storage and display. Do not scrape exchange or third-party sites in violation of their terms.
+
+## Original-file archive
+
+Both CSV import endpoints now archive the original uploaded bytes in `source_documents`
+and return a `document_id`. SHA-256 is used to reuse an existing archive record when
+the exact same bytes are uploaded again. This preserves the input used for later audit
+and reconciliation; it does not prove that the source itself is authoritative.
+
+## Reconciliation
+
+`POST /api/v1/reconciliation/financial-facts` accepts a JSON object with a `facts`
+array. Each fact must include exchange, symbol, period_end, period_type, basis,
+statement, line_item, currency, unit, value and source_name. Optional
+`absolute_tolerance` and `relative_tolerance` fields control rounding tolerance.
+
+The response groups comparable facts and labels each group as `single_source`,
+`matched`, `matched_within_tolerance` or `conflict`. Conflicts require review.
+The endpoint never overwrites financial records or chooses a preferred source.
+See [source-reconciliation.md](source-reconciliation.md) for the comparison rules.
