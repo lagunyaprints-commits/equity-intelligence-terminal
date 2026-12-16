@@ -101,3 +101,15 @@ This is an end-of-day import, not a live quote connector. It does not fetch NSE 
 NSE All Reports publishes the **CM - MII - Security File (.gz) (NSE Listed securities)**. Download the file for the required report date from the [NSE All Reports page](https://www.nseindia.in/all-reports/). The parser uses the MII ISO-tag columns `TckrSymb`, `SctySrs`, `FinInstrmNm`, `ISIN` and, when present, `DelFlg`.
 
 Upload the original CSV.GZ (or extracted UTF-8 CSV) to `POST /api/v1/admin/import/nse-security-master` with `X-EIT-Admin-Token`. The importer archives the original source, validates 12-character ISINs, filters to active EQ series, and upserts NSE companies by symbol. It does not automatically deactivate symbols missing from a file, because absence alone is not sufficient evidence of delisting. This import should be run before the daily NSE Bhavcopy import so symbol matching is available.
+
+
+## Scheduled NSE daily sync (GitHub Actions)
+
+The repository includes `.github/workflows/nse-daily-sync.yml`, scheduled for weekdays at 19:15 India time, plus a manual **Run workflow** action. It reads only direct report links published on NSE All Reports, downloads the latest date-stamped MII security master and CM-UDiFF Bhavcopy, and posts both original files to the authenticated EIT import endpoints. It refuses unknown hosts and does not use undocumented NSE APIs.
+
+Before the first run, configure these repository Actions secrets under **Settings → Secrets and variables → Actions**:
+
+- `EIT_API_BASE_URL`: HTTPS origin of the deployed EIT API, e.g. `https://api.your-domain.example` (no trailing path required).
+- `EIT_ADMIN_TOKEN`: the same strong token configured as `EIT_ADMIN_TOKEN` in the API deployment.
+
+Then run **Actions → NSE daily market data sync → Run workflow** once to verify. The scheduled job cannot write into a database until both secrets point to a reachable deployment. If NSE changes its public page layout or stops publishing direct links, the job fails visibly rather than switching to undocumented endpoints. This workflow handles end-of-day data, not live intraday quotes.
