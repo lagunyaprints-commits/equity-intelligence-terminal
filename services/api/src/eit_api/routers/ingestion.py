@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..document_archive import SourceDocument, document_digest
-from ..ingestion import ImportValidationError, parse_company_rows, parse_financial_rows, parse_market_price_rows
+from ..ingestion import ImportValidationError, parse_company_rows, parse_financial_rows, parse_market_price_rows, parse_nse_udiff_bhavcopy
 from ..models import Company, FinancialPeriod, MarketPrice
 from ..source_registry import get_source
 
@@ -168,3 +168,78 @@ async def import_market_prices_csv(
         db.rollback()
         raise
     return {"status": "imported", "rows_processed": len(rows), "document_id": archived_document_id}
+
+
+@router.post("/nse-udiff-bhavcopy-zip", dependencies=[Depends(require_admin_token)])
+async def import_nse_udiff_bhavcopy_zip(
+    file: UploadFile,
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    payload = await file.read(25_000_001)
+    if len(payload) > 25_000_000:
+        raise HTTPException(status_code=413, detail="Bhavcopy ZIP exceeds the 25 MB upload limit.")
+    try:
+        rows = parse_nse_udiff_bhavcopy(payload)
+        if not rows:
+            raise ImportValidationError("No EQ-series equity rows were found in this Bhavcopy.")
+        digest = document_digest(payload)
+        existing_doc = db.scalar(select(SourceDocument).where(
+            SourceDocument.sha256 == digest,
+            SourceDocument.source_name == "NSE CM-UDiFF Bhavcopy",
+        ))
+        if existing_doc:
+            return {
+                "status": "already_imported",
+                "rows_in_file": len(rows),
+                "document_id": existing_doc.id,
+                "note": "This exact source file has already been archived. No duplicate import was performed.",
+            }
+        document = SourceDocument(
+            source_name="NSE CM-UDiFF Bhavcopy",
+            original_filename=(file.filename or "nse_cm_udiff_bhavcopy.zip")[:255],
+            media_type=file.content_type or "application/zip",
+            sha256=digest,
+            byte_size=len(payload),
+            document_kind="nse_cm_udiff_bhavcopy",
+            payload=payload,
+        )
+        db.add(document)
+        db.flush()
+        imported = 0
+        unmatched: list[str] = []
+        for row in rows:
+            company = db.scalar(select(Company).where(
+                Company.exchange == "NSE",
+                Company.symbol == row["symbol"],
+            ))
+            if company is None:
+                unmatched.append(row["symbol"])
+                continue
+            values = {key: value for key, value in row.items() if key not in {"exchange", "symbol", "series"}}
+            values["source_document"] = f"source_document:{document.id}"
+            existing = db.scalar(select(MarketPrice).where(
+                MarketPrice.company_id == company.id,
+                MarketPrice.trade_date == values["trade_date"],
+            ))
+            if existing:
+                for key, value in values.items():
+                    setattr(existing, key, value)
+            else:
+                db.add(MarketPrice(company_id=company.id, **values))
+            imported += 1
+        db.commit()
+    except (ImportValidationError, ValueError) as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception:
+        db.rollback()
+        raise
+    return {
+        "status": "imported",
+        "rows_in_file": len(rows),
+        "rows_imported": imported,
+        "unmatched_symbols_count": len(unmatched),
+        "unmatched_symbols_sample": sorted(set(unmatched))[:50],
+        "document_id": document.id,
+        "series_filter": ["EQ"],
+    }
