@@ -5,6 +5,7 @@ from .routers.companies import router as companies_router
 from .routers.ingestion import router as ingestion_router
 from .routers.sources import router as sources_router
 from .routers.documents import router as documents_router
+from .routers.reconciliation import router as reconciliation_router
 
 app = FastAPI(
     title="Equity Intelligence Terminal API",
@@ -42,3 +43,4 @@ app.include_router(companies_router)
 app.include_router(ingestion_router)
 app.include_router(sources_router)
 app.include_router(documents_router)
+app.include_router(reconciliation_router)
