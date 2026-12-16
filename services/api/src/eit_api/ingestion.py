@@ -157,3 +157,101 @@ def parse_market_price_rows(payload: bytes) -> list[dict[str, Any]]:
         except (KeyError, ValueError, FinancialNormalizationError, ImportValidationError) as exc:
             raise ImportValidationError(f"Row {line}: {exc}") from exc
     return parsed
+
+
+def parse_nse_udiff_bhavcopy(payload: bytes, allowed_series: set[str] | None = None) -> list[dict[str, Any]]:
+    """Parse NSE CM UDiFF Common Bhavcopy Final ZIP into canonical daily OHLCV rows.
+
+    Only normal equity series are included by default. Raw source columns and
+    the original ZIP should be archived separately for audit.
+    """
+    import re
+    import zipfile
+    from datetime import datetime
+
+    if not payload or len(payload) > 25_000_000:
+        raise ImportValidationError("Bhavcopy ZIP must be non-empty and no larger than 25 MB.")
+    if not zipfile.is_zipfile(io.BytesIO(payload)):
+        raise ImportValidationError("Expected the official NSE CM-UDiFF ZIP file.")
+    allowed = allowed_series or {"EQ"}
+    parsed: list[dict[str, Any]] = []
+    seen: set[tuple[str, date]] = set()
+    try:
+        with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+            candidates = [item for item in archive.infolist() if item.filename.lower().endswith(".csv")]
+            if len(candidates) != 1:
+                raise ImportValidationError("Bhavcopy ZIP must contain exactly one CSV file.")
+            item = candidates[0]
+            if item.file_size > 50_000_000:
+                raise ImportValidationError("Bhavcopy CSV expands beyond the 50 MB safety limit.")
+            raw = archive.read(item)
+        text = raw.decode("utf-8-sig")
+        reader = csv.DictReader(io.StringIO(text))
+        if not reader.fieldnames:
+            raise ImportValidationError("UDiFF CSV header row is missing.")
+        def norm(value: str) -> str:
+            return re.sub(r"[^a-z0-9]", "", value.lower())
+        columns = {norm(name): name for name in reader.fieldnames if name}
+        aliases = {
+            "symbol": ("tckrsymb", "tradingsymbol", "symbol"),
+            "series": ("sctysrs", "series"),
+            "date": ("traddt", "tradedate"),
+            "open": ("opnpric", "openprice"),
+            "high": ("hghpric", "highprice"),
+            "low": ("lwpric", "lowprice"),
+            "close": ("clspric", "closeprice"),
+            "volume": ("ttltradgvol", "totaltradingvolume", "tottrdqty"),
+        }
+        resolved: dict[str, str] = {}
+        for field, names in aliases.items():
+            match = next((columns[name] for name in names if name in columns), None)
+            if match is None and field not in {"series", "volume"}:
+                raise ImportValidationError(f"UDiFF CSV is missing required {field} column.")
+            if match:
+                resolved[field] = match
+        for line, row in enumerate(reader, start=2):
+            symbol = (row.get(resolved["symbol"]) or "").strip().upper()
+            series = (row.get(resolved.get("series", "")) or "").strip().upper()
+            if not symbol or (series and series not in allowed):
+                continue
+            raw_date = (row.get(resolved["date"]) or "").strip()
+            try:
+                try:
+                    trade_date = date.fromisoformat(raw_date[:10])
+                except ValueError:
+                    trade_date = datetime.strptime(raw_date, "%d-%b-%Y").date()
+                def price(field: str):
+                    raw_value = (row.get(resolved.get(field, "")) or "").strip()
+                    return parse_decimal(raw_value) if raw_value else None
+                open_price, high_price, low_price, close_price = (
+                    price("open"), price("high"), price("low"), price("close")
+                )
+                volume_raw = (row.get(resolved.get("volume", "")) or "").strip()
+                volume = int(volume_raw) if volume_raw else None
+                if close_price is None or close_price <= 0:
+                    continue
+                if any(value is not None and value <= 0 for value in (open_price, high_price, low_price)):
+                    raise ImportValidationError("OHLC prices must be positive.")
+                if high_price is not None and low_price is not None and high_price < low_price:
+                    raise ImportValidationError("High price cannot be below low price.")
+                if high_price is not None and close_price > high_price:
+                    raise ImportValidationError("Close price cannot exceed high price.")
+                if low_price is not None and close_price < low_price:
+                    raise ImportValidationError("Close price cannot be below low price.")
+                if volume is not None and volume < 0:
+                    raise ImportValidationError("Trading volume cannot be negative.")
+                key = (symbol, trade_date)
+                if key in seen:
+                    raise ImportValidationError(f"Duplicate NSE symbol/date in UDiFF file: {symbol} {trade_date}")
+                seen.add(key)
+                parsed.append({
+                    "exchange": "NSE", "symbol": symbol, "trade_date": trade_date,
+                    "open_price": open_price, "high_price": high_price, "low_price": low_price,
+                    "close_price": close_price, "volume": volume, "series": series or None,
+                    "source_name": "NSE CM-UDiFF Bhavcopy",
+                })
+            except (ValueError, FinancialNormalizationError, ImportValidationError) as exc:
+                raise ImportValidationError(f"UDiFF row {line}: {exc}") from exc
+    except zipfile.BadZipFile as exc:
+        raise ImportValidationError("Invalid or corrupt NSE Bhavcopy ZIP.") from exc
+    return parsed
