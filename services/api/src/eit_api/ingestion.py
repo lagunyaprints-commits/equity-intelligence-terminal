@@ -110,3 +110,50 @@ def parse_financial_rows(payload: bytes) -> list[dict[str, Any]]:
         except (KeyError, ValueError, FinancialNormalizationError, ImportValidationError) as exc:
             raise ImportValidationError(f"Row {line}: {exc}") from exc
     return parsed
+
+
+def parse_market_price_rows(payload: bytes) -> list[dict[str, Any]]:
+    """Parse the EIT canonical daily OHLCV CSV, not exchange-specific raw schemas."""
+    required = {"exchange", "symbol", "trade_date", "close_price", "source_name"}
+    rows = _read_csv(payload, required)
+    parsed = []
+    seen = set()
+    for line, row in enumerate(rows, start=2):
+        try:
+            exchange = normalize_exchange(row["exchange"])
+            symbol = row["symbol"].strip().upper()
+            trade_date = date.fromisoformat(row["trade_date"])
+            close_price = parse_decimal(row["close_price"])
+            values = {
+                "open_price": parse_decimal(row["open_price"]) if row.get("open_price") else None,
+                "high_price": parse_decimal(row["high_price"]) if row.get("high_price") else None,
+                "low_price": parse_decimal(row["low_price"]) if row.get("low_price") else None,
+            }
+            volume = int(row["volume"]) if row.get("volume") else None
+            source_name = row["source_name"].strip()
+            if not symbol or not source_name or close_price <= 0:
+                raise ImportValidationError("symbol/source_name must be present and close_price must be positive")
+            if volume is not None and volume < 0:
+                raise ImportValidationError("volume cannot be negative")
+            if any(value is not None and value <= 0 for value in values.values()):
+                raise ImportValidationError("OHLC prices must be positive when supplied")
+            if values["high_price"] is not None and values["low_price"] is not None and values["high_price"] < values["low_price"]:
+                raise ImportValidationError("high_price cannot be below low_price")
+            if values["high_price"] is not None and close_price > values["high_price"]:
+                raise ImportValidationError("close_price cannot exceed high_price")
+            if values["low_price"] is not None and close_price < values["low_price"]:
+                raise ImportValidationError("close_price cannot be below low_price")
+            key = (exchange, symbol, trade_date)
+            if key in seen:
+                raise ImportValidationError("Duplicate daily price for the same listing and date")
+            seen.add(key)
+            parsed.append({
+                "exchange": exchange, "symbol": symbol, "trade_date": trade_date,
+                "open_price": values["open_price"], "high_price": values["high_price"],
+                "low_price": values["low_price"], "close_price": close_price,
+                "volume": volume, "source_name": source_name,
+                "source_document": row.get("source_document") or None,
+            })
+        except (KeyError, ValueError, FinancialNormalizationError, ImportValidationError) as exc:
+            raise ImportValidationError(f"Row {line}: {exc}") from exc
+    return parsed
