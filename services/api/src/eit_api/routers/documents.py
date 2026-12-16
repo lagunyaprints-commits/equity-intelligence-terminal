@@ -2,6 +2,7 @@ import os
 import secrets
 
 from fastapi import APIRouter, Depends, Header, HTTPException, UploadFile
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -40,7 +41,7 @@ async def archive_xbrl(
         source_name=source_name,
         original_filename=(file.filename or "uploaded.xbrl")[:255],
         media_type=file.content_type or "application/xml",
-        sha256=document_digest(payload),
+        sha256=digest,
         byte_size=len(payload),
         document_kind="xbrl",
         filing_period=filing_period,
