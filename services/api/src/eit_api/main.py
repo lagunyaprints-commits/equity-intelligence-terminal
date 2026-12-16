@@ -34,5 +34,7 @@ def system_info() -> dict[str, str]:
 
 
 from .routers.companies import router as companies_router
+from .routers.ingestion import router as ingestion_router
 
 app.include_router(companies_router)
+app.include_router(ingestion_router)
