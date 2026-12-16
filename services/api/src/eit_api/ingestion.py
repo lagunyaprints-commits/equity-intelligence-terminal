@@ -1,7 +1,6 @@
 import csv
 import io
 from datetime import date
-from decimal import Decimal
 from typing import Any
 
 from .normalization import FinancialNormalizationError, normalize_basis, normalize_exchange, parse_decimal
@@ -73,6 +72,7 @@ def parse_financial_rows(payload: bytes) -> list[dict[str, Any]]:
     required = {"exchange", "symbol", "period_end", "period_type", "basis", "statement", "line_item", "value", "currency", "unit", "source_name"}
     rows = _read_csv(payload, required)
     parsed = []
+    seen = set()
     for line, row in enumerate(rows, start=2):
         try:
             exchange = normalize_exchange(row["exchange"])
@@ -92,6 +92,10 @@ def parse_financial_rows(payload: bytes) -> list[dict[str, Any]]:
                 raise ImportValidationError("statement must be income, balance_sheet, cash_flow or ratio")
             if not symbol or not line_item or not currency or not unit or not source_name:
                 raise ImportValidationError("symbol, line_item, currency, unit and source_name cannot be blank")
+            key = (exchange, symbol, period_end, period_type, basis, statement, line_item)
+            if key in seen:
+                raise ImportValidationError("Duplicate financial fact in file for the same company, period and line item")
+            seen.add(key)
             if len(currency) != 3:
                 raise ImportValidationError("currency must be a 3-letter code")
             if period_start and period_start > period_end:
