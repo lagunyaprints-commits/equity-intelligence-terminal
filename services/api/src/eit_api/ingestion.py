@@ -255,3 +255,67 @@ def parse_nse_udiff_bhavcopy(payload: bytes, allowed_series: set[str] | None = N
     except zipfile.BadZipFile as exc:
         raise ImportValidationError("Invalid or corrupt NSE Bhavcopy ZIP.") from exc
     return parsed
+
+
+def parse_nse_security_master(payload: bytes) -> list[dict[str, Any]]:
+    """Parse NSE MII security master CSV or CSV.GZ; keep EQ-series listings."""
+    import gzip
+    import re
+
+    if not payload or len(payload) > 30_000_000:
+        raise ImportValidationError("Security master must be non-empty and no larger than 30 MB.")
+    try:
+        raw = gzip.decompress(payload) if payload[:2] == b"\\x1f\\x8b" else payload
+        if len(raw) > 100_000_000:
+            raise ImportValidationError("Decompressed security master exceeds 100 MB.")
+        content = raw.decode("utf-8-sig")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ImportValidationError("Security master must be a valid UTF-8 CSV or GZIP CSV.") from exc
+    reader = csv.DictReader(io.StringIO(content))
+    if not reader.fieldnames:
+        raise ImportValidationError("Security master CSV header row is missing.")
+    def norm(value: str) -> str:
+        return re.sub(r"[^a-z0-9]", "", value.lower())
+    columns = {norm(name): name for name in reader.fieldnames if name}
+    aliases = {
+        "symbol": ("tckrsymb", "symbol"),
+        "series": ("sctysrs", "series"),
+        "name": ("fininstrmnm", "name", "securityname", "secname"),
+        "isin": ("isin", "isinno", "isinno"),
+        "delete": ("delflg", "deleteflag"),
+    }
+    resolved = {}
+    for field, names in aliases.items():
+        found = next((columns[name] for name in names if name in columns), None)
+        if found:
+            resolved[field] = found
+    for required in ("symbol", "series", "name", "isin"):
+        if required not in resolved:
+            raise ImportValidationError(f"Security master is missing required {required} column.")
+    parsed = []
+    seen = set()
+    for line, row in enumerate(reader, start=2):
+        symbol = (row.get(resolved["symbol"]) or "").strip().upper()
+        series = (row.get(resolved["series"]) or "").strip().upper()
+        if not symbol or series != "EQ":
+            continue
+        if resolved.get("delete") and (row.get(resolved["delete"]) or "").strip().upper() == "Y":
+            continue
+        name = (row.get(resolved["name"]) or "").strip()
+        isin = (row.get(resolved["isin"]) or "").strip().upper()
+        if not name or len(isin) != 12:
+            raise ImportValidationError(f"Security master row {line}: invalid name or 12-character ISIN.")
+        if not re.fullmatch(r"[A-Z]{2}[A-Z0-9]{10}", isin):
+            raise ImportValidationError(f"Security master row {line}: invalid ISIN format.")
+        if symbol in seen:
+            raise ImportValidationError(f"Duplicate NSE EQ symbol in security master: {symbol}")
+        seen.add(symbol)
+        parsed.append({
+            "name": name[:240], "symbol": symbol, "exchange": "NSE",
+            "isin": isin, "is_active": True, "source_name": "NSE MII Security File",
+        })
+        if len(parsed) > MAX_IMPORT_ROWS:
+            raise ImportValidationError(f"Security master exceeds the {MAX_IMPORT_ROWS} EQ row limit.")
+    if not parsed:
+        raise ImportValidationError("No valid EQ-series equity listings were found.")
+    return parsed
