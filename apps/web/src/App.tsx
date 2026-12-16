@@ -5,6 +5,7 @@ const API = (import.meta.env.VITE_API_BASE_URL || "http://localhost:8000").repla
 type Company = { id: number; name: string; symbol: string; exchange: string; isin?: string | null; sector?: string | null; industry?: string | null; source_name?: string | null };
 type Fact = { period_end: string; period_type: string; basis: string; statement: string; line_item: string; value: string; currency: string; unit: string; source_name: string; source_document?: string | null };
 type Coverage = { financial_fact_count: number; data_status: string; note: string };
+type Metric = { period_end: string; period_type: string; currency: string; metrics: Record<string, number | null>; methodology: string; source_names: string[] };
 const modules = [
   { icon: Building2, title: "Company Research", detail: "Business profile, reported financials and source coverage" },
   { icon: BarChart3, title: "Valuation & Quality", detail: "Ratios, cash flows, valuation models and quality checks" },
@@ -20,6 +21,7 @@ function App() {
   const [selected, setSelected] = useState<Company | null>(null);
   const [facts, setFacts] = useState<Fact[]>([]);
   const [coverage, setCoverage] = useState<Coverage | null>(null);
+  const [metrics, setMetrics] = useState<Metric[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
@@ -32,7 +34,7 @@ function App() {
   async function searchCompanies(event: React.FormEvent) {
     event.preventDefault();
     if (!query.trim()) return;
-    setLoading(true); setError(""); setSelected(null); setFacts([]); setCoverage(null);
+    setLoading(true); setError(""); setSelected(null); setFacts([]); setCoverage(null); setMetrics([]);
     try {
       const response = await fetch(`${API}/api/v1/companies?q=${encodeURIComponent(query.trim())}&limit=25`);
       if (!response.ok) throw new Error(`Search failed (${response.status})`);
@@ -44,13 +46,15 @@ function App() {
   async function openCompany(company: Company) {
     setSelected(company); setLoading(true); setError(""); setFacts([]); setCoverage(null);
     try {
-      const [financialResponse, coverageResponse] = await Promise.all([
+      const [financialResponse, coverageResponse, metricsResponse] = await Promise.all([
         fetch(`${API}/api/v1/companies/${company.id}/financials?basis=consolidated`),
-        fetch(`${API}/api/v1/companies/${company.id}/data-coverage`)
+        fetch(`${API}/api/v1/companies/${company.id}/data-coverage`),
+        fetch(`${API}/api/v1/companies/${company.id}/financial-metrics?basis=consolidated`)
       ]);
-      if (!financialResponse.ok || !coverageResponse.ok) throw new Error("Could not load company research.");
+      if (!financialResponse.ok || !coverageResponse.ok || !metricsResponse.ok) throw new Error("Could not load company research.");
       setFacts(await financialResponse.json());
       setCoverage(await coverageResponse.json());
+      setMetrics(await metricsResponse.json());
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to load company."); }
     finally { setLoading(false); }
   }
@@ -86,6 +90,8 @@ function App() {
             <div className="company-title"><div><span className="eyebrow">COMPANY PROFILE</span><h3>{selected.name}</h3><p>{selected.symbol} · {selected.exchange}{selected.isin ? ` · ISIN ${selected.isin}` : ""}</p></div><button className="subtle-button" onClick={() => openCompany(selected)}><RefreshCw size={14}/> Refresh</button></div>
             <div className="coverage-grid"><div><small>FINANCIAL FACTS</small><strong>{coverage?.financial_fact_count ?? "—"}</strong></div><div><small>DATA COVERAGE</small><strong>{coverage?.data_status ?? "Loading"}</strong></div><div><small>BASIS</small><strong>Consolidated</strong></div></div>
             <p className="muted">{coverage?.note || "Loading data coverage…"}</p>
+            <h4>Calculated financial metrics</h4>
+            {metrics.length ? <div className="table-wrap"><table><thead><tr><th>Period</th><th>Gross margin</th><th>Operating margin</th><th>Net margin</th><th>Current ratio</th><th>Debt / equity</th><th>OCF / net profit</th></tr></thead><tbody>{metrics.map(metric => <tr key={`${metric.period_end}-${metric.period_type}`}><td>{metric.period_end} <small>{metric.period_type}</small></td>{["gross_margin","operating_margin","net_margin","current_ratio","debt_to_equity","operating_cash_flow_to_net_profit"].map(key => <td key={key}>{metric.metrics[key] === null || metric.metrics[key] === undefined ? "—" : Number(metric.metrics[key]).toFixed(2)}</td>)}</tr>)}</tbody></table></div> : <p className="empty-state">Metrics appear only when source facts have been reviewed and imported using exact canonical line-item identifiers. Missing inputs remain blank.</p>}
             <h4>Reported financial facts</h4>
             {facts.length ? <div className="table-wrap"><table><thead><tr><th>Period end</th><th>Statement</th><th>Line item</th><th>Value</th><th>Source</th></tr></thead><tbody>{facts.map((fact, i) => <tr key={`${fact.period_end}-${fact.statement}-${fact.line_item}-${i}`}><td>{fact.period_end}</td><td>{fact.statement}</td><td>{fact.line_item}</td><td>{Number(fact.value).toLocaleString("en-IN", { maximumFractionDigits: 2 })} {fact.currency} <small>{fact.unit}</small></td><td>{fact.source_name}</td></tr>)}</tbody></table></div> : <p className="empty-state">No consolidated financial facts have been imported for this company yet. Upload verified exchange/company disclosures through the admin ingestion endpoints.</p>}
           </div>}
