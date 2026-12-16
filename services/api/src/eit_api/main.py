@@ -31,3 +31,8 @@ def system_info() -> dict[str, str]:
         "mode": "research-only",
         "data_status": "not-connected",
     }
+
+
+from .routers.companies import router as companies_router
+
+app.include_router(companies_router)
