@@ -265,7 +265,7 @@ def parse_nse_security_master(payload: bytes) -> list[dict[str, Any]]:
     if not payload or len(payload) > 30_000_000:
         raise ImportValidationError("Security master must be non-empty and no larger than 30 MB.")
     try:
-        raw = gzip.decompress(payload) if payload[:2] == b"\\x1f\\x8b" else payload
+        raw = gzip.decompress(payload) if payload[:2] == bytes((0x1f, 0x8b)) else payload
         if len(raw) > 100_000_000:
             raise ImportValidationError("Decompressed security master exceeds 100 MB.")
         content = raw.decode("utf-8-sig")
