@@ -61,3 +61,21 @@ Replace the key with the actual origin of the uploaded file (for example `bse_fi
 The current provider connection is an audited file-ingestion connection, not a live API feed or background crawler. Download the file from the provider's official page using an access method permitted by its terms, then upload it with the admin token. XBRL files from issuer/exchange filings can be uploaded through `POST /api/v1/admin/documents/xbrl`; the original file, extracted facts and parser version are archived.
 
 Screener remains a manual cross-check source. Automated Screener collection is not enabled. Automated NSE/BSE retrieval is also not enabled until a permitted documented feed/API or explicit authorization is confirmed.
+
+
+## Daily market prices (no API subscription required)
+
+The API now accepts a canonical daily OHLCV CSV for end-of-day history:
+
+- Template: `services/api/templates/market_prices.csv`
+- Import: `POST /api/v1/admin/import/market-prices-csv?source_key=nse_all_reports`
+- Read history: `GET /api/v1/companies/{company_id}/market-prices`
+- Apply migration `0004_market_prices.sql` after migrations 0001–0003.
+
+The importer validates dates, positive prices, OHLC relationships, non-negative volume and duplicate listing/date rows. It archives the original file and records source provenance. Import the security master first so each exchange+symbol resolves to a company.
+
+For NSE EOD data, use the official [NSE All Reports](https://www.nseindia.in/all-reports/) catalogue. It publishes the daily UDiFF bhavcopy and security master reports. The canonical template is an intermediate format: map the downloaded report's actual headers into the template after checking its format/readme. Do not assume every exchange report has identical columns.
+
+For financial statements, use NSE's [Integrated Filing - Financials](https://www.nseindia.in/companies-listing/corporate-integrated-filing) and [Financial Results](https://www.nseindia.com/companies-listing/corporate-filings-financial-results) pages to download the relevant CSV/XBRL filing. Upload XBRL to the document archive endpoint; upload normalized facts through the financial-facts CSV template after taxonomy review.
+
+This release does not fetch files from NSE/BSE automatically or claim real-time prices. It provides a reproducible, auditable import path for public downloadable files. Only use downloads for which the provider terms permit the intended use.
