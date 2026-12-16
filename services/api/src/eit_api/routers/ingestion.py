@@ -1,0 +1,79 @@
+import os
+import secrets
+
+from fastapi import APIRouter, Depends, Header, HTTPException, UploadFile
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..ingestion import ImportValidationError, parse_company_rows, parse_financial_rows
+from ..models import Company, FinancialPeriod
+
+router = APIRouter(prefix="/api/v1/admin/import", tags=["data ingestion"])
+
+
+def require_admin_token(x_eit_admin_token: str | None = Header(default=None)) -> None:
+    configured = os.getenv("EIT_ADMIN_TOKEN")
+    if not configured:
+        raise HTTPException(status_code=503, detail="CSV import is disabled until EIT_ADMIN_TOKEN is configured.")
+    if not x_eit_admin_token or not secrets.compare_digest(x_eit_admin_token, configured):
+        raise HTTPException(status_code=401, detail="A valid X-EIT-Admin-Token header is required.")
+
+
+@router.post("/companies-csv", dependencies=[Depends(require_admin_token)])
+async def import_companies_csv(file: UploadFile, db: Session = Depends(get_db)) -> dict[str, int | str]:
+    payload = await file.read(10_000_001)
+    if len(payload) > 10_000_000:
+        raise HTTPException(status_code=413, detail="CSV file exceeds the 10 MB limit.")
+    try:
+        rows = parse_company_rows(payload)
+        for row in rows:
+            existing = db.scalar(select(Company).where(Company.exchange == row["exchange"], Company.symbol == row["symbol"]))
+            if existing:
+                for key, value in row.items():
+                    setattr(existing, key, value)
+            else:
+                db.add(Company(**row))
+        db.commit()
+    except ImportValidationError as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception:
+        db.rollback()
+        raise
+    return {"status": "imported", "rows_processed": len(rows)}
+
+
+@router.post("/financial-facts-csv", dependencies=[Depends(require_admin_token)])
+async def import_financial_facts_csv(file: UploadFile, db: Session = Depends(get_db)) -> dict[str, int | str]:
+    payload = await file.read(10_000_001)
+    if len(payload) > 10_000_000:
+        raise HTTPException(status_code=413, detail="CSV file exceeds the 10 MB limit.")
+    try:
+        rows = parse_financial_rows(payload)
+        for row in rows:
+            company = db.scalar(select(Company).where(Company.exchange == row["exchange"], Company.symbol == row["symbol"]))
+            if company is None:
+                raise ImportValidationError(f"Company not found: {row['exchange']}:{row['symbol']}. Import company master first.")
+            values = {key: value for key, value in row.items() if key not in {"exchange", "symbol"}}
+            existing = db.scalar(select(FinancialPeriod).where(
+                FinancialPeriod.company_id == company.id,
+                FinancialPeriod.period_end == values["period_end"],
+                FinancialPeriod.period_type == values["period_type"],
+                FinancialPeriod.basis == values["basis"],
+                FinancialPeriod.statement == values["statement"],
+                FinancialPeriod.line_item == values["line_item"],
+            ))
+            if existing:
+                for key, value in values.items():
+                    setattr(existing, key, value)
+            else:
+                db.add(FinancialPeriod(company_id=company.id, **values))
+        db.commit()
+    except ImportValidationError as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception:
+        db.rollback()
+        raise
+    return {"status": "imported", "rows_processed": len(rows)}
