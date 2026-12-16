@@ -116,7 +116,7 @@ async def import_financial_facts_csv(
             else:
                 db.add(FinancialPeriod(company_id=company.id, **values))
         db.commit()
-    except ImportValidationError as exc:
+    except (ImportValidationError, ValueError) as exc:
         db.rollback()
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception:
