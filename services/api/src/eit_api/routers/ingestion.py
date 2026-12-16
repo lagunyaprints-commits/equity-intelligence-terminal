@@ -7,8 +7,8 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..document_archive import SourceDocument, document_digest
-from ..ingestion import ImportValidationError, parse_company_rows, parse_financial_rows
-from ..models import Company, FinancialPeriod
+from ..ingestion import ImportValidationError, parse_company_rows, parse_financial_rows, parse_market_price_rows
+from ..models import Company, FinancialPeriod, MarketPrice
 from ..source_registry import get_source
 
 router = APIRouter(prefix="/api/v1/admin/import", tags=["data ingestion"])
@@ -112,6 +112,51 @@ async def import_financial_facts_csv(
                 db.add(FinancialPeriod(company_id=company.id, **values))
         db.commit()
     except ImportValidationError as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception:
+        db.rollback()
+        raise
+    return {"status": "imported", "rows_processed": len(rows), "document_id": archived_document_id}
+
+
+@router.post("/market-prices-csv", dependencies=[Depends(require_admin_token)])
+async def import_market_prices_csv(
+    file: UploadFile,
+    source_key: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, int | str]:
+    payload = await file.read(10_000_001)
+    if len(payload) > 10_000_000:
+        raise HTTPException(status_code=413, detail="CSV file exceeds the 10 MB limit.")
+    try:
+        source = get_source(source_key) if source_key else None
+        source_name = source.name if source else "user_csv_import"
+        rows = parse_market_price_rows(payload)
+        if source:
+            for row in rows:
+                row["source_name"] = source_name
+        archived_document_id = _archive_csv(db, file, payload, source_name, "market_prices_csv")
+        for row in rows:
+            company = db.scalar(select(Company).where(
+                Company.exchange == row["exchange"], Company.symbol == row["symbol"]
+            ))
+            if company is None:
+                raise ImportValidationError(
+                    f"Company not found: {row['exchange']}:{row['symbol']}. Import company master first."
+                )
+            values = {key: value for key, value in row.items() if key not in {"exchange", "symbol"}}
+            existing = db.scalar(select(MarketPrice).where(
+                MarketPrice.company_id == company.id,
+                MarketPrice.trade_date == values["trade_date"],
+            ))
+            if existing:
+                for key, value in values.items():
+                    setattr(existing, key, value)
+            else:
+                db.add(MarketPrice(company_id=company.id, **values))
+        db.commit()
+    except (ImportValidationError, ValueError) as exc:
         db.rollback()
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception:
