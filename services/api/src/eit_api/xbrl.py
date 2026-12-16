@@ -4,7 +4,6 @@ This extracts reported facts and context metadata without guessing company-speci
 taxonomy mappings. Taxonomy concepts must be mapped explicitly before normalization.
 """
 import xml.etree.ElementTree as ET
-from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
