@@ -45,3 +45,19 @@ The response groups comparable facts and labels each group as `single_source`,
 `matched`, `matched_within_tolerance` or `conflict`. Conflicts require review.
 The endpoint never overwrites financial records or chooses a preferred source.
 See [source-reconciliation.md](source-reconciliation.md) for the comparison rules.
+
+
+## Registered provider imports
+
+Use `GET /api/v1/data-sources/ingestion` to retrieve the source keys accepted by the import endpoints. The catalogue currently includes NSE, BSE, SEBI, issuer filings and Screener reference entries.
+
+For an official downloaded CSV, pass its registered source key as a query parameter:
+
+- `POST /api/v1/admin/import/companies-csv?source_key=nse_financial_results`
+- `POST /api/v1/admin/import/financial-facts-csv?source_key=nse_financial_results`
+
+Replace the key with the actual origin of the uploaded file (for example `bse_financial_results` or `screener_reference`). The selected registered source is recorded on imported rows and in the archived original-document metadata. Do not label a file as an exchange source unless it was actually obtained from that source.
+
+The current provider connection is an audited file-ingestion connection, not a live API feed or background crawler. Download the file from the provider's official page using an access method permitted by its terms, then upload it with the admin token. XBRL files from issuer/exchange filings can be uploaded through `POST /api/v1/admin/documents/xbrl`; the original file, extracted facts and parser version are archived.
+
+Screener remains a manual cross-check source. Automated Screener collection is not enabled. Automated NSE/BSE retrieval is also not enabled until a permitted documented feed/API or explicit authorization is confirmed.
