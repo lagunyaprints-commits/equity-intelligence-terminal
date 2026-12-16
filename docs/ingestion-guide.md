@@ -95,3 +95,9 @@ NSE's current All Reports catalogue lists **CM-UDiFF Common Bhavcopy Final (zip)
 The parser accepts the current UDiFF header aliases for trading symbol, series, trade date, OHLC and total trading volume. It defaults to EQ series only; BE/other series are not silently mixed into the standard equity price history. The upload is limited to 25 MB and the embedded CSV to 50 MB.
 
 This is an end-of-day import, not a live quote connector. It does not fetch NSE files in the background. Use only the official report download and respect applicable source terms.
+
+## NSE MII security master import
+
+NSE All Reports publishes the **CM - MII - Security File (.gz) (NSE Listed securities)**. Download the file for the required report date from the [NSE All Reports page](https://www.nseindia.in/all-reports/). The parser uses the MII ISO-tag columns `TckrSymb`, `SctySrs`, `FinInstrmNm`, `ISIN` and, when present, `DelFlg`.
+
+Upload the original CSV.GZ (or extracted UTF-8 CSV) to `POST /api/v1/admin/import/nse-security-master` with `X-EIT-Admin-Token`. The importer archives the original source, validates 12-character ISINs, filters to active EQ series, and upserts NSE companies by symbol. It does not automatically deactivate symbols missing from a file, because absence alone is not sufficient evidence of delisting. This import should be run before the daily NSE Bhavcopy import so symbol matching is available.
