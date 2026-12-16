@@ -39,3 +39,22 @@ class FinancialPeriod(Base):
     source_document: Mapped[str | None] = mapped_column(String(500))
     retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     company: Mapped[Company] = relationship(back_populates="financial_periods")
+
+
+class MarketPrice(Base):
+    __tablename__ = "market_prices"
+    __table_args__ = (
+        UniqueConstraint("company_id", "trade_date", name="uq_market_price_company_date"),
+        Index("ix_market_prices_company_date", "company_id", "trade_date"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), nullable=False)
+    trade_date: Mapped[date] = mapped_column(Date, nullable=False)
+    open_price: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    high_price: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    low_price: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    close_price: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    volume: Mapped[int | None] = mapped_column()
+    source_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    source_document: Mapped[str | None] = mapped_column(String(500))
+    retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
