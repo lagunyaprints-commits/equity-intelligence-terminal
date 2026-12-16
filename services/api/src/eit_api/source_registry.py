@@ -81,3 +81,30 @@ def list_sources() -> list[dict[str, object]]:
         }
         for source in SOURCES
     ]
+
+
+SOURCE_BY_KEY = {source.key: source for source in SOURCES}
+
+
+def get_source(source_key: str) -> SourceDefinition:
+    """Resolve a registered source key for audited file imports."""
+    try:
+        return SOURCE_BY_KEY[source_key]
+    except KeyError as exc:
+        raise ValueError(f"Unknown data source: {source_key}") from exc
+
+
+def list_ingestion_sources() -> list[dict[str, object]]:
+    """Expose source choices that can currently be used with manual file ingestion."""
+    return [
+        {
+            "key": source.key,
+            "name": source.name,
+            "integration_mode": source.integration_mode,
+            "manual_file_import": True,
+            "automated_fetch": False,
+            "data_domains": list(source.data_domains),
+            "notes": source.notes,
+        }
+        for source in SOURCES
+    ]
