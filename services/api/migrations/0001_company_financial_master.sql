@@ -2,7 +2,7 @@
 -- Apply with a migration runner; the API does not auto-execute this file.
 CREATE TABLE IF NOT EXISTS companies (
  id BIGSERIAL PRIMARY KEY, name VARCHAR(240) NOT NULL, symbol VARCHAR(40) NOT NULL,
- exchange VARCHAR(8) NOT NULL CHECK (exchange IN ('NSE','BSE')), isin VARCHAR(12) UNIQUE,
+ exchange VARCHAR(8) NOT NULL CHECK (exchange IN ('NSE','BSE')), isin VARCHAR(12),
  sector VARCHAR(120), industry VARCHAR(160), is_active BOOLEAN NOT NULL DEFAULT TRUE,
  source_name VARCHAR(120), source_updated_at TIMESTAMPTZ,
  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
