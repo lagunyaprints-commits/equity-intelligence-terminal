@@ -11,7 +11,7 @@ class Company(Base):
     name: Mapped[str] = mapped_column(String(240), nullable=False)
     symbol: Mapped[str] = mapped_column(String(40), nullable=False)
     exchange: Mapped[str] = mapped_column(String(8), nullable=False)
-    isin: Mapped[str | None] = mapped_column(String(12), unique=True)
+    isin: Mapped[str | None] = mapped_column(String(12))
     sector: Mapped[str | None] = mapped_column(String(120))
     industry: Mapped[str | None] = mapped_column(String(160))
     is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
