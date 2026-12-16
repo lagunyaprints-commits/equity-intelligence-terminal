@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..document_archive import SourceDocument, document_digest
-from ..ingestion import ImportValidationError, parse_company_rows, parse_financial_rows, parse_market_price_rows, parse_nse_udiff_bhavcopy
+from ..ingestion import ImportValidationError, parse_company_rows, parse_financial_rows, parse_market_price_rows, parse_nse_udiff_bhavcopy, parse_nse_security_master
 from ..models import Company, FinancialPeriod, MarketPrice
 from ..source_registry import get_source
 
@@ -242,4 +242,69 @@ async def import_nse_udiff_bhavcopy_zip(
         "unmatched_symbols_sample": sorted(set(unmatched))[:50],
         "document_id": document.id,
         "series_filter": ["EQ"],
+    }
+
+
+@router.post("/nse-security-master", dependencies=[Depends(require_admin_token)])
+async def import_nse_security_master(
+    file: UploadFile,
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    payload = await file.read(30_000_001)
+    if len(payload) > 30_000_000:
+        raise HTTPException(status_code=413, detail="NSE security master exceeds the 30 MB upload limit.")
+    try:
+        rows = parse_nse_security_master(payload)
+        digest = document_digest(payload)
+        existing_doc = db.scalar(select(SourceDocument).where(
+            SourceDocument.sha256 == digest,
+            SourceDocument.source_name == "NSE MII Security File",
+        ))
+        if existing_doc:
+            return {
+                "status": "already_imported",
+                "rows_in_file": len(rows),
+                "document_id": existing_doc.id,
+            }
+        document = SourceDocument(
+            source_name="NSE MII Security File",
+            original_filename=(file.filename or "NSE_CM_security.csv.gz")[:255],
+            media_type=file.content_type or "application/gzip",
+            sha256=digest,
+            byte_size=len(payload),
+            document_kind="nse_mii_security_master",
+            payload=payload,
+        )
+        db.add(document)
+        db.flush()
+        inserted = updated = 0
+        for row in rows:
+            existing = db.scalar(select(Company).where(
+                Company.exchange == "NSE", Company.symbol == row["symbol"]
+            ))
+            if existing:
+                existing.name = row["name"]
+                existing.isin = row["isin"]
+                existing.is_active = True
+                existing.source_name = row["source_name"]
+                existing.source_updated_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+                updated += 1
+            else:
+                db.add(Company(**row))
+                inserted += 1
+        db.commit()
+    except (ImportValidationError, ValueError) as exc:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception:
+        db.rollback()
+        raise
+    return {
+        "status": "imported",
+        "rows_in_file": len(rows),
+        "inserted": inserted,
+        "updated": updated,
+        "document_id": document.id,
+        "series_filter": ["EQ"],
+        "note": "Listings absent from this file were not automatically deactivated.",
     }
