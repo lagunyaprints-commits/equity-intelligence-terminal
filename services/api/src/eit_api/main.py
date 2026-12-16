@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .routers.companies import router as companies_router
 from .routers.ingestion import router as ingestion_router
+from .routers.sources import router as sources_router
 
 app = FastAPI(
     title="Equity Intelligence Terminal API",
@@ -38,3 +39,4 @@ def system_info() -> dict[str, str]:
 
 app.include_router(companies_router)
 app.include_router(ingestion_router)
+app.include_router(sources_router)
