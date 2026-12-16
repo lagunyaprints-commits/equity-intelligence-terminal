@@ -27,6 +27,22 @@ SOURCES: tuple[SourceDefinition, ...] = (
         notes="SEBI curated links to issuer disclosures on NSE and BSE; follow each source's access and usage terms.",
     ),
     SourceDefinition(
+        key="nse_all_reports",
+        name="NSE All Reports",
+        url="https://www.nseindia.in/all-reports/",
+        data_domains=("security_master", "daily_bhavcopy", "eod_prices", "volume", "corporate_actions", "market_statistics"),
+        integration_mode="official_download_manual_import",
+        notes="Official report catalogue includes securities master and daily bhavcopy files; download and review applicable terms before ingestion.",
+    ),
+    SourceDefinition(
+        key="nse_integrated_filing_financials",
+        name="NSE Integrated Filing - Financials",
+        url="https://www.nseindia.in/companies-listing/corporate-integrated-filing",
+        data_domains=("quarterly_results", "xbrl", "financial_statements", "revisions"),
+        integration_mode="official_download_manual_import",
+        notes="Use the published CSV/XBRL downloads and preserve original/revised filing metadata.",
+    ),
+    SourceDefinition(
         key="nse_financial_results",
         name="NSE Financial Results",
         url="https://www.nseindia.com/companies-listing/corporate-filings-financial-results",
