@@ -1,0 +1,27 @@
+name: NSE daily market data sync
+
+on:
+  schedule:
+    # NSE EOD files are generally available after the cash-market close.
+    # 13:45 UTC = 19:15 IST, weekdays.
+    - cron: "45 13 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nse-daily-market-data
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download official NSE files and import into EIT
+        env:
+          EIT_API_BASE_URL: ${{ secrets.EIT_API_BASE_URL }}
+          EIT_ADMIN_TOKEN: ${{ secrets.EIT_ADMIN_TOKEN }}
+        run: python scripts/nse_daily_sync.py
