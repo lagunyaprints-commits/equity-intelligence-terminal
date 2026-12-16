@@ -1,0 +1,2 @@
+exchange,symbol,trade_date,open_price,high_price,low_price,close_price,volume,source_name,source_document
+NSE,EXAMPLE,2026-12-15,100,105,99,103,125000,approved_public_download,https://source.example/file
