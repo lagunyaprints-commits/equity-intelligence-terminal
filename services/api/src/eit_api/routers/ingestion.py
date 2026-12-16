@@ -1,7 +1,7 @@
 import os
 import secrets
 
-from fastapi import APIRouter, Depends, Header, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -9,6 +9,7 @@ from ..database import get_db
 from ..document_archive import SourceDocument, document_digest
 from ..ingestion import ImportValidationError, parse_company_rows, parse_financial_rows
 from ..models import Company, FinancialPeriod
+from ..source_registry import get_source
 
 router = APIRouter(prefix="/api/v1/admin/import", tags=["data ingestion"])
 
@@ -41,13 +42,22 @@ def require_admin_token(x_eit_admin_token: str | None = Header(default=None)) ->
 
 
 @router.post("/companies-csv", dependencies=[Depends(require_admin_token)])
-async def import_companies_csv(file: UploadFile, db: Session = Depends(get_db)) -> dict[str, int | str]:
+async def import_companies_csv(
+    file: UploadFile,
+    source_key: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, int | str]:
     payload = await file.read(10_000_001)
     if len(payload) > 10_000_000:
         raise HTTPException(status_code=413, detail="CSV file exceeds the 10 MB limit.")
     try:
+        source = get_source(source_key) if source_key else None
+        source_name = source.name if source else "user_csv_import"
         rows = parse_company_rows(payload)
-        archived_document_id = _archive_csv(db, file, payload, "user_csv_import", "company_csv")
+        if source:
+            for row in rows:
+                row["source_name"] = source_name
+        archived_document_id = _archive_csv(db, file, payload, source_name, "company_csv")
         for row in rows:
             existing = db.scalar(select(Company).where(Company.exchange == row["exchange"], Company.symbol == row["symbol"]))
             if existing:
@@ -56,7 +66,7 @@ async def import_companies_csv(file: UploadFile, db: Session = Depends(get_db)) 
             else:
                 db.add(Company(**row))
         db.commit()
-    except ImportValidationError as exc:
+    except (ImportValidationError, ValueError) as exc:
         db.rollback()
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception:
@@ -66,13 +76,22 @@ async def import_companies_csv(file: UploadFile, db: Session = Depends(get_db)) 
 
 
 @router.post("/financial-facts-csv", dependencies=[Depends(require_admin_token)])
-async def import_financial_facts_csv(file: UploadFile, db: Session = Depends(get_db)) -> dict[str, int | str]:
+async def import_financial_facts_csv(
+    file: UploadFile,
+    source_key: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> dict[str, int | str]:
     payload = await file.read(10_000_001)
     if len(payload) > 10_000_000:
         raise HTTPException(status_code=413, detail="CSV file exceeds the 10 MB limit.")
     try:
+        source = get_source(source_key) if source_key else None
+        source_name = source.name if source else "user_csv_import"
         rows = parse_financial_rows(payload)
-        archived_document_id = _archive_csv(db, file, payload, "user_csv_import", "financial_facts_csv")
+        if source:
+            for row in rows:
+                row["source_name"] = source_name
+        archived_document_id = _archive_csv(db, file, payload, source_name, "financial_facts_csv")
         for row in rows:
             company = db.scalar(select(Company).where(Company.exchange == row["exchange"], Company.symbol == row["symbol"]))
             if company is None:
