@@ -3,7 +3,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 from ..analytics import calculate_period_metrics, group_statement_facts
 from ..database import get_db
-from ..models import Company, FinancialPeriod
+from ..models import Company, FinancialPeriod, MarketPrice
 from ..schemas import CompanyRead, DataCoverageRead, FinancialFactRead
 
 router = APIRouter(prefix="/api/v1", tags=["company research"])
@@ -78,3 +78,37 @@ def get_company_coverage(company_id: int, db: Session = Depends(get_db)) -> Data
         raise HTTPException(status_code=404, detail="Company not found.")
     count = len(company.financial_periods)
     return DataCoverageRead(company_id=company_id, financial_fact_count=count, data_status="available" if count else "not-connected", note="Stored fact count does not imply completeness or freshness.")
+
+
+@router.get("/companies/{company_id}/market-prices")
+def get_company_market_prices(
+    company_id: int,
+    start_date: str | None = Query(default=None),
+    end_date: str | None = Query(default=None),
+    limit: int = Query(default=250, ge=1, le=2000),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    from datetime import date
+
+    if db.get(Company, company_id) is None:
+        raise HTTPException(status_code=404, detail="Company not found.")
+    stmt = select(MarketPrice).where(MarketPrice.company_id == company_id)
+    try:
+        if start_date:
+            stmt = stmt.where(MarketPrice.trade_date >= date.fromisoformat(start_date))
+        if end_date:
+            stmt = stmt.where(MarketPrice.trade_date <= date.fromisoformat(end_date))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Dates must use YYYY-MM-DD format.") from exc
+    rows = list(db.scalars(stmt.order_by(MarketPrice.trade_date.desc()).limit(limit)).all())
+    return [{
+        "trade_date": row.trade_date,
+        "open": row.open_price,
+        "high": row.high_price,
+        "low": row.low_price,
+        "close": row.close_price,
+        "volume": row.volume,
+        "source_name": row.source_name,
+        "source_document": row.source_document,
+        "retrieved_at": row.retrieved_at,
+    } for row in rows]
