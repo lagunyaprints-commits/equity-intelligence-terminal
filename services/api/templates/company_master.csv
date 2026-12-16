@@ -1,0 +1,3 @@
+name,symbol,exchange,isin,sector,industry,is_active,source_name
+Example Company Ltd,EXAMPLE,NSE,,Industrials,Industrial Products,true,approved_provider_name
+Example Company Ltd,EXAMPLE,BSE,,Industrials,Industrial Products,true,approved_provider_name
