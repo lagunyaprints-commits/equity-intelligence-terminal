@@ -79,3 +79,19 @@ For NSE EOD data, use the official [NSE All Reports](https://www.nseindia.in/all
 For financial statements, use NSE's [Integrated Filing - Financials](https://www.nseindia.in/companies-listing/corporate-integrated-filing) and [Financial Results](https://www.nseindia.com/companies-listing/corporate-filings-financial-results) pages to download the relevant CSV/XBRL filing. Upload XBRL to the document archive endpoint; upload normalized facts through the financial-facts CSV template after taxonomy review.
 
 This release does not fetch files from NSE/BSE automatically or claim real-time prices. It provides a reproducible, auditable import path for public downloadable files. Only use downloads for which the provider terms permit the intended use.
+
+
+## Direct NSE CM-UDiFF Bhavcopy ZIP import
+
+NSE's current All Reports catalogue lists **CM-UDiFF Common Bhavcopy Final (zip)** and the matching new-format readme. The legacy CM Bhavcopy CSV is marked discontinued from 8 July 2024. Use the current UDiFF ZIP, not the discontinued legacy file.
+
+1. Download the required date's **CM-UDiFF Common Bhavcopy Final (zip)** from the [NSE All Reports page](https://www.nseindia.in/all-reports/).
+2. Ensure the local company master has NSE symbols loaded.
+3. Upload the original ZIP without extracting or renaming its internal CSV:
+   `POST /api/v1/admin/import/nse-udiff-bhavcopy-zip`
+4. Include the `X-EIT-Admin-Token` header.
+5. The API archives the original ZIP with SHA-256 provenance, parses the CSV, imports EQ-series OHLC/volume rows, and reports unmatched symbols. Re-uploading the exact same ZIP is idempotent.
+
+The parser accepts the current UDiFF header aliases for trading symbol, series, trade date, OHLC and total trading volume. It defaults to EQ series only; BE/other series are not silently mixed into the standard equity price history. The upload is limited to 25 MB and the embedded CSV to 50 MB.
+
+This is an end-of-day import, not a live quote connector. It does not fetch NSE files in the background. Use only the official report download and respect applicable source terms.
